@@ -7898,6 +7898,23 @@ class _ConfirmFoodSheetState extends State<_ConfirmFoodSheet> {
                         _onServings)),
               ],
             ]),
+            // No serving size on file: offer the whole package in one tap
+            // rather than leaving the user at the 100 g fallback.
+            if (!_hasServing && (t.packageGrams ?? 0) > 0) ...<Widget>[
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: () => setState(() {
+                  _setGrams(t.packageGrams!);
+                  _writeMacros();
+                }),
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: widget.accent,
+                    side: BorderSide(color: widget.accent.withValues(alpha: 0.6)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10))),
+                child: Text('Whole package (${_trim(t.packageGrams!)} g)'),
+              ),
+            ],
             const SizedBox(height: 16),
             Row(children: <Widget>[
               _macroField('CALORIES', _calC, t.kcal100),

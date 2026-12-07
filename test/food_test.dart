@@ -21,8 +21,78 @@ Map<String, dynamic> _ground = <String, dynamic>{
   },
 };
 
+Map<String, dynamic> _product(Map<String, dynamic> extra) => <String, dynamic>{
+      'product_name': 'Thing',
+      'nutriments': <String, dynamic>{'energy-kcal_100g': 40},
+      ...extra,
+    };
+
+void servingTests() {
+  group('Serving size from a scan', () {
+    test('uses the numeric serving when the text has no grams', () {
+      final FoodTemplate t = OpenFoodFacts.parseProduct(
+          _product(<String, dynamic>{
+            'serving_size': '1 can (354.9 mL)',
+            'serving_quantity': 354.9,
+            'serving_quantity_unit': 'ml',
+          }),
+          '049000028911')!;
+      expect(t.servingGrams, closeTo(354.9, 1e-9));
+    });
+    test('reads mL, fl oz and oz from the text alone', () {
+      double? g(String s) => OpenFoodFacts.parseProduct(
+              _product(<String, dynamic>{'serving_size': s}), null)!
+          .servingGrams;
+      expect(g('1 can (354.9 mL)'), closeTo(354.9, 1e-9));
+      expect(g('8 fl oz'), closeTo(236.59, 0.01));
+      expect(g('1 oz'), closeTo(28.35, 0.01));
+      expect(g('2 tbsp (32 g)'), closeTo(32, 1e-9));
+      expect(g('1 cup (240ml)'), closeTo(240, 1e-9));
+      expect(g('39g'), closeTo(39, 1e-9));
+    });
+    test('grams win over other units in the same text', () {
+      expect(OpenFoodFacts.parseGrams('1 oz (28 g)'), closeTo(28, 1e-9));
+    });
+    test('does not mistake mg or kg for grams', () {
+      expect(OpenFoodFacts.parseGrams('500 mg'), isNull);
+      expect(OpenFoodFacts.parseGrams('1 kg'), closeTo(1000, 1e-9));
+    });
+    test('no serving at all leaves it unknown but keeps the package size', () {
+      final FoodTemplate t = OpenFoodFacts.parseProduct(
+          _product(<String, dynamic>{
+            'quantity': '33.8 oz',
+            'product_quantity': 958.2,
+            'product_quantity_unit': 'g',
+          }),
+          '012000161155')!;
+      expect(t.servingGrams, isNull);
+      expect(t.packageGrams, closeTo(958.2, 1e-9));
+      final FoodTemplate back = FoodTemplate.fromJson(t.toJson());
+      expect(back.packageGrams, closeTo(958.2, 1e-9));
+    });
+    test('package size falls back to the quantity text', () {
+      final FoodTemplate t = OpenFoodFacts.parseProduct(
+          _product(<String, dynamic>{'quantity': '18 oz (510 g)'}), null)!;
+      expect(t.packageGrams, closeTo(510, 1e-9));
+    });
+    test('USDA servings in ounces count', () {
+      final FoodTemplate? t = Usda.parseFood(<String, dynamic>{
+        'description': 'JERKY',
+        'servingSize': 1,
+        'servingSizeUnit': 'ONZ',
+        'foodNutrients': <Map<String, dynamic>>[
+          <String, dynamic>{'nutrientNumber': '208', 'value': 300, 'unitName': 'KCAL'},
+          <String, dynamic>{'nutrientNumber': '203', 'value': 30, 'unitName': 'G'},
+        ],
+      });
+      expect(t?.servingGrams, closeTo(28.35, 0.01));
+    });
+  });
+}
+
 void main() {
   rankingTests();
+  servingTests();
   group('Open Food Facts parsing', () {
     test('parses macros and converts micronutrient units', () {
       final FoodTemplate? t = OpenFoodFacts.parseProduct(_ground, '123');

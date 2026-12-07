@@ -227,6 +227,7 @@ class FoodTemplate {
   final Map<String, double> nutrients100; // display units, per 100 g
   final double? servingGrams; // parsed default serving, if any
   final String? servingSizeRaw;
+  final double? packageGrams; // whole package (g, or mL for drinks), if known
   final String? barcode;
 
   FoodTemplate({
@@ -238,6 +239,7 @@ class FoodTemplate {
     required this.nutrients100,
     this.servingGrams,
     this.servingSizeRaw,
+    this.packageGrams,
     this.barcode,
   });
 
@@ -279,6 +281,7 @@ class FoodTemplate {
         'carbs100': carbs100,
         'nutrients100': nutrients100,
         if (servingGrams != null) 'servingGrams': servingGrams,
+        if (packageGrams != null) 'packageGrams': packageGrams,
         if (barcode != null) 'barcode': barcode,
       };
 
@@ -300,6 +303,7 @@ class FoodTemplate {
       carbs100: (j['carbs100'] as num?)?.toDouble() ?? 0,
       nutrients100: n,
       servingGrams: (j['servingGrams'] as num?)?.toDouble(),
+      packageGrams: (j['packageGrams'] as num?)?.toDouble(),
       barcode: j['barcode'] as String?,
     );
   }
@@ -310,7 +314,8 @@ class OpenFoodFacts {
   static Future<FoodTemplate?> fetchByBarcode(String barcode) async {
     final Uri uri = Uri.parse(
         'https://world.openfoodfacts.org/api/v2/product/$barcode.json'
-        '?fields=product_name,brands,nutriments,serving_size,quantity');
+        '?fields=product_name,brands,nutriments,serving_size,serving_quantity,'
+        'serving_quantity_unit,quantity,product_quantity,product_quantity_unit');
     final http.Response resp = await http.get(uri, headers: <String, String>{
       'User-Agent': 'BodyComp/1.1 (github.com/scenicprints/bodycomp)'
     });
@@ -336,7 +341,8 @@ class OpenFoodFacts {
         'https://world.openfoodfacts.org/cgi/search.pl'
         '?search_terms=${Uri.encodeQueryComponent(q)}'
         '&search_simple=1&action=process&json=1&page_size=30'
-        '&fields=product_name,brands,nutriments,serving_size,code');
+        '&fields=product_name,brands,nutriments,serving_size,serving_quantity,'
+        'serving_quantity_unit,quantity,product_quantity,product_quantity_unit,code');
     final http.Response resp = await http.get(uri, headers: <String, String>{
       'User-Agent': 'BodyComp/1.1 (github.com/scenicprints/bodycomp)'
     });
@@ -393,10 +399,46 @@ class OpenFoodFacts {
       fat100: _num(nut['fat_100g']) ?? 0,
       carbs100: _num(nut['carbohydrates_100g']) ?? 0,
       nutrients100: micros,
-      servingGrams: _parseGrams(product['serving_size'] as String?),
+      // The numeric serving_quantity is the reliable one ("1 can (354.9 mL)"
+      // has no grams in its text); the text is the fallback for old entries.
+      servingGrams: _quantityGrams(
+              product['serving_quantity'], product['serving_quantity_unit']) ??
+          _parseGrams(product['serving_size'] as String?),
       servingSizeRaw: product['serving_size'] as String?,
+      packageGrams: _quantityGrams(
+              product['product_quantity'], product['product_quantity_unit']) ??
+          _parseGrams(product['quantity'] as String?),
       barcode: barcode,
     );
+  }
+
+  static const double _gPerOz = 28.349523125;
+  static const double _mlPerFlOz = 29.5735295625;
+
+  /// A number plus its unit as grams. Millilitres count as grams (close enough
+  /// for drinks, and what the USDA path already does). No unit means grams.
+  static double? _quantityGrams(dynamic value, dynamic unit) {
+    final double? v = _num(value);
+    if (v == null || v <= 0) {
+      return null;
+    }
+    switch ((unit as String?)?.toLowerCase().trim() ?? 'g') {
+      case '':
+      case 'g':
+      case 'ml':
+        return v;
+      case 'kg':
+      case 'l':
+        return v * 1000;
+      case 'cl':
+        return v * 10;
+      case 'oz':
+        return v * _gPerOz;
+      case 'fl oz':
+        return v * _mlPerFlOz;
+      default:
+        return null;
+    }
   }
 
   static double? _kcalPer100(Map<String, dynamic> nut) {
@@ -423,16 +465,33 @@ class OpenFoodFacts {
   }
 
   /// Pulls a gram figure out of strings like "30 g", "1 cup (240 g)", "240g".
+  /// Grams in a size written as text: "39g", "2 tbsp (32 g)",
+  /// "1 can (354.9 mL)", "8 fl oz", "1 oz". Grams win when several are given.
+  /// Public for unit tests.
+  static double? parseGrams(String? s) => _parseGrams(s);
+
   static double? _parseGrams(String? s) {
     if (s == null) {
       return null;
     }
-    final RegExpMatch? m =
-        RegExp(r'(\d+(?:\.\d+)?)\s*g\b', caseSensitive: false).firstMatch(s);
-    if (m != null) {
-      return double.tryParse(m.group(1)!);
+    final String t = s.toLowerCase();
+    double? amount(String unit, double factor) {
+      final RegExpMatch? m =
+          RegExp(r'(\d+(?:[.,]\d+)?)\s*' + unit).firstMatch(t);
+      if (m == null) {
+        return null;
+      }
+      final double? v = double.tryParse(m.group(1)!.replaceAll(',', '.'));
+      return v == null || v <= 0 ? null : v * factor;
     }
-    return null;
+
+    return amount(r'(?:g|gr|grams?)\b', 1) ??
+        amount(r'kg\b', 1000) ??
+        amount(r'ml\b', 1) ??
+        amount(r'cl\b', 10) ??
+        amount(r'l\b', 1000) ??
+        amount(r'fl\.?\s*oz\b', _mlPerFlOz) ??
+        amount(r'oz\b', _gPerOz);
   }
 }
 
@@ -738,6 +797,9 @@ class Usda {
         (food['servingSizeUnit'] as String?)?.toLowerCase() ?? '';
     if (unit.startsWith('g') || unit.startsWith('ml') || unit == 'grm') {
       return size;
+    }
+    if (unit == 'oz' || unit == 'onz') {
+      return size * 28.349523125;
     }
     return null;
   }
