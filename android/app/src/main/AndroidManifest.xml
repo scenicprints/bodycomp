@@ -26,10 +26,12 @@
     <uses-permission android:name="android.permission.health.WRITE_NUTRITION"/>
     <uses-permission android:name="android.permission.health.READ_NUTRITION"/>
     <!-- Each logged weight and body fat goes out too, for the same reader.
-         Write only: replacing a reading deletes this app's own records,
-         which needs write, not read. -->
+         READ alongside WRITE, as for nutrition, so replacing a reading
+         (delete this app's own record, then write) cannot fail silently. -->
     <uses-permission android:name="android.permission.health.WRITE_WEIGHT"/>
+    <uses-permission android:name="android.permission.health.READ_WEIGHT"/>
     <uses-permission android:name="android.permission.health.WRITE_BODY_FAT"/>
+    <uses-permission android:name="android.permission.health.READ_BODY_FAT"/>
     <!-- Keep a coached run alive with the screen off (foreground service). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH"/>

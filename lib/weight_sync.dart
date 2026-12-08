@@ -180,13 +180,13 @@ const List<HealthDataType> _types = <HealthDataType>[
   HealthDataType.BODY_FAT_PERCENTAGE,
 ];
 
-// Write only. Health Connect's delete-by-time-range removes the caller's
-// own records and needs write access, not read. If a phone ever disagrees,
-// the delete reports failure and the date is skipped rather than written
-// twice (see below).
+// Read and write, as nutrition asks: replacing a reading deletes this app's
+// own record first, and the nutrition path found that needs READ as well.
+// If a delete still reports failure, the date is skipped rather than
+// written twice (see below).
 const List<HealthDataAccess> _access = <HealthDataAccess>[
-  HealthDataAccess.WRITE,
-  HealthDataAccess.WRITE,
+  HealthDataAccess.READ_WRITE,
+  HealthDataAccess.READ_WRITE,
 ];
 
 /// Writes each logged date's weight (and body fat, when it has one) to

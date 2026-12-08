@@ -200,8 +200,8 @@ const List<HealthDataType> kHealthWriteTypes = <HealthDataType>[
 ];
 const List<HealthDataAccess> kHealthWriteAccess = <HealthDataAccess>[
   HealthDataAccess.READ_WRITE,
-  HealthDataAccess.WRITE,
-  HealthDataAccess.WRITE,
+  HealthDataAccess.READ_WRITE,
+  HealthDataAccess.READ_WRITE,
 ];
 
 // The request in flight, if any. The plugin keeps a single pending reply,
