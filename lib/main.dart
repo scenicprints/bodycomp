@@ -25,6 +25,7 @@ import 'gymboard_bridge.dart';
 import 'gym_screen.dart';
 import 'gym_vitals.dart';
 import 'nutrition_sync.dart';
+import 'weight_sync.dart';
 import 'sleep.dart';
 import 'coach.dart';
 import 'insights.dart';
@@ -1149,6 +1150,17 @@ class _BodyCompAppState extends State<BodyCompApp> {
                 formatDate(now),
                 formatDate(DateTime(now.year, now.month, now.day - 1)),
               });
+    // Weight and body fat the same way, on their own ledger: the whole
+    // window the first time, then today and yesterday.
+    final bool firstWeightSync =
+        AppStorage.getPref(kWeightSyncedPref, '').isEmpty;
+    syncWeightToHealth(_logs,
+        onlyDates: firstWeightSync
+            ? null
+            : <String>{
+                formatDate(now),
+                formatDate(DateTime(now.year, now.month, now.day - 1)),
+              });
   }
 
   /// Mirror Gymboard's history, then ask the watch how hard each one was.
@@ -1248,11 +1260,16 @@ class _BodyCompAppState extends State<BodyCompApp> {
   }
 
   void _setLogs(List<DailyLog> l) {
+    final Set<String> changed = changedWeightDates(_logs, l);
     setState(() {
       _logs = l;
     });
     AppStorage.saveLogs(l);
     _pushWidget();
+    // Fire and forget: Health Connect gets the new weight and body fat,
+    // Workouts reads them from there. A deleted log takes its records with
+    // it. Silent if Health Connect is missing or says no.
+    if (changed.isNotEmpty) syncWeightToHealth(l, onlyDates: changed);
   }
 
   void _dismiss(double m) {
