@@ -6,6 +6,7 @@ import 'package:health/health.dart';
 
 import 'food.dart';
 import 'main.dart';
+import 'weight_sync.dart';
 
 // ═══════════════════════════════════════════════════════════════════════
 // NUTRITION SYNC — what you ate, handed to Health Connect.
@@ -189,6 +190,45 @@ const List<HealthDataAccess> _access = <HealthDataAccess>[
   HealthDataAccess.READ_WRITE,
 ];
 
+/// Everything BodyComp writes to Health Connect, asked for in one dialog:
+/// the food totals here, and the weight and body fat from weight_sync.dart.
+/// Asking for all of it at once means one prompt, not one per sync.
+const List<HealthDataType> kHealthWriteTypes = <HealthDataType>[
+  HealthDataType.NUTRITION,
+  HealthDataType.WEIGHT,
+  HealthDataType.BODY_FAT_PERCENTAGE,
+];
+const List<HealthDataAccess> kHealthWriteAccess = <HealthDataAccess>[
+  HealthDataAccess.READ_WRITE,
+  HealthDataAccess.WRITE,
+  HealthDataAccess.WRITE,
+];
+
+// The request in flight, if any. The plugin keeps a single pending reply,
+// so two syncs asking at once (both run at startup) would lose one answer.
+// They share the one dialog instead.
+Future<bool>? _asking;
+
+/// True when this app may do what [types] / [access] need. Only asks when
+/// not already granted, so a refusal is not nagged about on every save; the
+/// question covers [kHealthWriteTypes] whole. Afterwards checks [types]
+/// alone, so refusing weight never stops the food sync, or the reverse.
+Future<bool> ensureHealthWriteAccess(Health health,
+    List<HealthDataType> types, List<HealthDataAccess> access) async {
+  if (await health.hasPermissions(types, permissions: access) == true) {
+    return true;
+  }
+  final Future<bool> asking = _asking ??= health
+      .requestAuthorization(kHealthWriteTypes, permissions: kHealthWriteAccess)
+      .whenComplete(() => _asking = null);
+  try {
+    await asking;
+  } catch (_) {
+    // Re-checked below either way.
+  }
+  return await health.hasPermissions(types, permissions: access) == true;
+}
+
 /// Writes each day's food totals to Health Connect as one nutrition record,
 /// for every date with food (or only [onlyDates]) inside the window whose
 /// totals changed since the last write. Never throws; says what it did.
@@ -213,14 +253,7 @@ Future<NutritionSyncResult> syncNutritionToHealth(List<FoodEntry> foods,
     if (!await health.isHealthConnectAvailable()) {
       return const NutritionSyncResult(NutritionSyncOutcome.unavailable);
     }
-    // Only ask when not already granted, so a refusal is not nagged about
-    // on every save.
-    bool granted =
-        await health.hasPermissions(_types, permissions: _access) == true;
-    if (!granted) {
-      granted = await health.requestAuthorization(_types, permissions: _access);
-    }
-    if (!granted) {
+    if (!await ensureHealthWriteAccess(health, _types, _access)) {
       return const NutritionSyncResult(NutritionSyncOutcome.denied);
     }
 
@@ -297,8 +330,15 @@ class NutritionSyncResult {
   /// Days Health Connect currently holds a record for, per the ledger.
   final int ledgerDays;
   final String? error;
+  /// What was being synced, for the permission line. Weight sync reuses
+  /// this result with its own [kind].
+  final String kind;
   const NutritionSyncResult(this.outcome,
-      {this.wrote = 0, this.failed = 0, this.ledgerDays = 0, this.error});
+      {this.wrote = 0,
+      this.failed = 0,
+      this.ledgerDays = 0,
+      this.error,
+      this.kind = 'nutrition'});
 
   /// One line for the user.
   String get message {
@@ -308,8 +348,9 @@ class NutritionSyncResult {
       case NutritionSyncOutcome.unavailable:
         return 'Health Connect is not available on this phone.';
       case NutritionSyncOutcome.denied:
-        return 'Nutrition permission not granted. Allow BodyComp to write '
-            'nutrition in Health Connect, then sync again.';
+        return '${kind[0].toUpperCase()}${kind.substring(1)} permission not '
+            'granted. Allow BodyComp to write $kind in Health Connect, then '
+            'sync again.';
       case NutritionSyncOutcome.upToDate:
         return 'Up to date: $ledgerDays day${ledgerDays == 1 ? '' : 's'} in '
             'Health Connect.';
@@ -344,10 +385,12 @@ class _NutritionSyncCardState extends State<NutritionSyncCard> {
     });
     final NutritionSyncResult r =
         await syncNutritionToHealth(AppStorage.getFoods());
+    final NutritionSyncResult w =
+        await syncWeightToHealth(AppStorage.getLogs());
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _msg = r.message;
+      _msg = 'Food: ${r.message}\nWeight: ${w.message}';
     });
   }
 
@@ -382,7 +425,8 @@ class _NutritionSyncCardState extends State<NutritionSyncCard> {
                 color: Color(0xFFDDDDDD))),
         Text(
             'Each day\'s calories, protein, carbs and fat go to Health Connect '
-            'as one record, so Workouts can read them. Syncs on every save; '
+            'as one record, and each logged weight and body fat as its own, '
+            'so Workouts can read them. Syncs on every save; '
             '$days day${days == 1 ? '' : 's'} written so far.',
             style:
                 TextStyle(fontSize: 11, color: Colors.grey[600], height: 1.35)),

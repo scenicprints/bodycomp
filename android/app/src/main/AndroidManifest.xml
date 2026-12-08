@@ -25,6 +25,11 @@
          read them. READ is needed to replace the previous day total. -->
     <uses-permission android:name="android.permission.health.WRITE_NUTRITION"/>
     <uses-permission android:name="android.permission.health.READ_NUTRITION"/>
+    <!-- Each logged weight and body fat goes out too, for the same reader.
+         Write only: replacing a reading deletes this app's own records,
+         which needs write, not read. -->
+    <uses-permission android:name="android.permission.health.WRITE_WEIGHT"/>
+    <uses-permission android:name="android.permission.health.WRITE_BODY_FAT"/>
     <!-- Keep a coached run alive with the screen off (foreground service). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH"/>
